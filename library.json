@@ -1,0 +1,21 @@
+{
+    "name": "crosspad-acid",
+    "version": "0.1.0",
+    "license": "GPL-3.0-or-later",
+    "description": "CrossPad ACID: synthesised 808-style drums and acid bass with step sequencers; the one app of the acid firmware kit",
+    "keywords": [
+        "crosspad",
+        "acid",
+        "drum machine",
+        "synth",
+        "sequencer",
+        "lvgl"
+    ],
+    "dependencies": {
+        "crosspad-core": ">=2.46.0,<3.0.0",
+        "crosspad-gui": ">=2.13.0,<3.0.0"
+    },
+    "build": {
+        "appLibrary": true
+    }
+}
