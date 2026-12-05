@@ -19,4 +19,12 @@ factory bank is compiled in, and changes are saved 10 s after the last one.
 The power button goes back to the main firmware.
 
 The engine (`AcidModel`, `AcidDsp`, `AcidEngine`, `AcidStore`) has no platform
-code. Host test, from `tests/` (the header of `test_engine.cpp` has the line).
+code, and the screen (`AcidUi`) needs only LVGL. Host tests, no board:
+
+```bash
+cmake -S tests -B tests/build && cmake --build tests/build && ctest --test-dir tests/build
+```
+
+`acid_engine_test` plays the factory bank and takes the bank through
+`bank.json`; `acid_ui_test` runs the screen on LVGL with a scripted finger
+(`ACID_UI_SHOTS=<dir>` writes the frames as `.ppm`).

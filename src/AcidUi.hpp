@@ -29,8 +29,8 @@ typedef struct {
     void (*bass_live)(int midi, bool accent, bool on, void *u);
     void (*transpose)(int semis, void *u);            /* live, 0 = off */
     void (*params_changed)(void *u);                  /* kit/bass/mix/bpm edited: refresh DSP coefficients */
-    void (*save)(void *u);                            /* /sdcard/ACID/<BANK>/bank.json */
-    void (*export_wav)(void *u);                      /* /sdcard/ACID/EXPORT/<BANK>_<n>.wav */
+    bool (*save)(void *u);                            /* /sdcard/ACID/<BANK>/bank.json; true = written. The UI says SAVED or NOT SAVED */
+    void (*export_wav)(void *u);                      /* /sdcard/ACID/EXPORT/<BANK>_<n>.wav; NULL = no EXPORT WAV chip. Reports with cp_acid_popup() */
     void *user;
 } cp_acid_engine_t;
 
@@ -39,6 +39,8 @@ lv_obj_t *cp_acid_create(lv_obj_t *parent, acid_bank_t *bank);
 void cp_acid_forget(void);
 /* A short message in the popup (the glue's: a save that failed, a refusal). */
 void cp_acid_popup(const char *label, const char *value);
+/* What a save came to, in the popup: SAVED and the file, or NOT SAVED (the glue's autosave). */
+void cp_acid_saved(bool ok);
 void cp_acid_set_engine(const cp_acid_engine_t *e);
 
 /* From the sequencer, polled by the glue on the LVGL thread. */
