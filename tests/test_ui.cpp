@@ -2,7 +2,9 @@
 // Host test of the ACID screen (AcidUi.cpp) on LVGL: a 320 x 240 buffer for a
 // display and a scripted finger. What the MIX tab's SAVE and EXPORT WAV tell
 // the player: SAVED only when the bank was written, no file named that was
-// never made, and every message whole in the popup. Built by CMakeLists.txt.
+// never made, and every message whole in the popup; and what the 303 tab's RND
+// writes into the pattern: notes a step can hold, in A minor, the seven of
+// them alike. Built by CMakeLists.txt.
 // Exit 0 = passed. ACID_UI_SHOTS=<dir> writes the frames there as .ppm.
 #include "AcidUi.hpp"
 
@@ -214,6 +216,53 @@ int main()
         check(pa.x1 >= 4 && pa.x2 <= kW - 5 && pa.x1 + pa.x2 >= kW - 2 && pa.x1 + pa.x2 <= kW, std::string("popup '") + m[0] + "' is on the screen, centred");
         if (!strcmp(m[0], "NO MAIN FIRMWARE")) shot("no_main_firmware");
         popup_gone();
+    }
+
+    /* 303's RND ("RANDOMIZE / A minor"): every note it writes is one the step
+     * can hold (0..12, the note-name table's length), is in A minor, and the
+     * seven notes of the scale come up alike: a note that wrapped in the
+     * 4-bit field would come back as another one. */
+    cp_acid_set_tab(ACID_TAB_303);
+    run(50);
+    {
+        static const bool kAMinor[12] = {true, false, true, false, true, true, false, true, false, true, false, true};
+        const int kTaps = 300;
+        int taps = 0, rewrote = 0, notes = 0, past = 0, off = 0, octOff = 0, lo = 127, hi = 0, pc[12] = {};
+        for (int t = 0; t < kTaps; t++) {
+            acid_pattern_t before = bank.pattern[0];
+            if (!tap_chip("RND")) break;
+            ++taps;
+            if (t == 0) {
+                check(find_text(g_root, "RANDOMIZE") != nullptr && find_text(g_root, "A minor") != nullptr, "RND says RANDOMIZE / A minor");
+            }
+            if (std::memcmp(&before, &bank.pattern[0], sizeof before) != 0) ++rewrote;
+            for (int i = 0; i < ACID_STEPS; i++) {
+                const acid_bstep_t s = bank.pattern[0].bass[i];
+                if (s.type != B_NOTE) continue;
+                ++notes;
+                if (s.note > 12) ++past;
+                if (s.oct < -1 || s.oct > 1) ++octOff;
+                const int midi = 24 + s.note + 12 * (s.oct + 1);
+                if (!kAMinor[midi % 12]) ++off;
+                ++pc[midi % 12];
+                lo = midi < lo ? midi : lo;
+                hi = midi > hi ? midi : hi;
+            }
+        }
+        popup_gone();
+        shot("rnd_lane");
+        char what[160];
+        check(taps == kTaps && rewrote == kTaps, "303 has a RND chip and every tap rewrites the pattern");
+        std::snprintf(what, sizeof what, "RND: no note past the 13 names a step has (%d of %d notes)", past, notes);
+        check(notes > 0 && past == 0 && octOff == 0, what);
+        std::snprintf(what, sizeof what, "RND: every note in A minor (%d of %d outside)", off, notes);
+        check(off == 0, what);
+        int least = notes, most = 0;
+        for (int k = 0; k < 12; k++) if (kAMinor[k]) { least = pc[k] < least ? pc[k] : least; most = pc[k] > most ? pc[k] : most; }
+        std::snprintf(what, sizeof what, "RND: the seven notes come up alike (%d..%d of %d, a seventh is %d)", least, most, notes, notes / 7);
+        check(notes > 0 && least * 100 >= notes * 12 && most * 100 <= notes * 17, what);
+        std::snprintf(what, sizeof what, "RND: from the low octave to the high one, inside the lane (MIDI %d..%d)", lo, hi);
+        check(lo >= 24 && lo < 36 && hi > 55 && hi <= 60, what);
     }
 
     std::printf(failures ? "\n%d FAILED\n" : "\nall passed\n", failures);

@@ -157,6 +157,32 @@ int main(int argc, char** argv)
         std::remove(path);
     }
 
+    /* A bass step's pitch: what goes in through acid_bstep_set_semis() is what
+     * the step holds and plays, over the whole range, and never a note past
+     * the 13 a step names; past the range is the range's end. */
+    {
+        bool held = true, named = true, ends = true, same = true;
+        for (int st = -40; st <= 60; st++) {
+            acid_bstep_t s = {};
+            s.acc = 1; s.slide = 1; s.type = B_TIE;
+            acid_bstep_set_semis(&s, st);
+            const int want = st < ACID_SEMIS_MIN ? ACID_SEMIS_MIN : st > ACID_SEMIS_MAX ? ACID_SEMIS_MAX : st;
+            if (st >= ACID_SEMIS_MIN && st <= ACID_SEMIS_MAX && acid_bstep_semis(s) != st) held = false;
+            if (acid_bstep_semis(s) != want) ends = false;
+            if (s.note > 12 || s.oct < -1 || s.oct > 1) named = false;
+            if (!s.acc || !s.slide || s.type != B_TIE) same = false;
+        }
+        check(held, "bass step: every pitch C1..C4 is held as set");
+        check(named, "bass step: never a note past the 13 it names, octave -1..+1");
+        check(ends, "bass step: a pitch past the range is the range's end");
+        check(same, "bass step: setting the pitch leaves accent, slide and type alone");
+        /* The same form the bank file reads back, so a saved pattern returns bit for bit. */
+        acid_bstep_t c3 = {}, c4 = {};
+        acid_bstep_set_semis(&c3, 12);
+        acid_bstep_set_semis(&c4, 24);
+        check(c3.note == 0 && c3.oct == 1 && c4.note == 12 && c4.oct == 1, "bass step: C3 is C of the high octave, C4 its thirteenth note");
+    }
+
     if (argc > 1) {
         writeWav(argv[1], groove, sr);
         std::printf("     groove written to %s\n", argv[1]);
