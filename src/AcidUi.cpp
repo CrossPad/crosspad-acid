@@ -233,7 +233,7 @@ static void lane_draw(lv_event_t *e) {
         int x = a.x1 + i * 39 / 2, y0 = a.y1; acid_bstep_t s = p->bass[i]; bool ph = S.playing && i == S.step;
         lv_opa_t o = i >= p->length ? 77 : LV_OPA_COVER;
         d_rect(L, x + 1, y0, x + 18, y0 + 79, 3, ph ? 0x2A3A33 : (i % 4 ? WELL : 0x22262C), o);
-        d_text(L, x, y0 + 1, x + 19, y0 + 13, s.type == B_NOTE ? NN[s.note] : s.type == B_TIE ? "~" : "·", &lv_font_montserrat_10, s.type == B_NOTE ? TXT : 0x5E646C, LV_TEXT_ALIGN_CENTER);
+        d_text(L, x, y0 + 1, x + 19, y0 + 13, s.type == B_NOTE ? NN[s.note % 12] : s.type == B_TIE ? "~" : "·", &lv_font_montserrat_10, s.type == B_NOTE ? TXT : 0x5E646C, LV_TEXT_ALIGN_CENTER);
         acid_bstep_t ref = s; bool has = s.type == B_NOTE;
         if (s.type == B_TIE) { int j = i; while (j > 0 && p->bass[j].type == B_TIE) j--; if (p->bass[j].type == B_NOTE) { ref = p->bass[j]; has = true; } }
         if (has) {
@@ -364,7 +364,8 @@ static void cx_do(int id) {
             if (i && lv_rand(0, 99) < 20) s.type = lv_rand(0, 1) ? B_REST : B_TIE;
             else {
                 int st = 9 + SC[lv_rand(0, 6)] - (lv_rand(0, 1) ? 12 : 0) + (lv_rand(0, 4) == 0 ? 12 : 0);
-                int o = clampi(st >= 0 ? st / 12 : -1, -1, 1); s.note = st - 12 * o; s.oct = o; s.type = B_NOTE;
+                if (st > ACID_SEMIS_MAX) st -= 12;   /* D4..G4: past what a step holds, so the same note without the octave up */
+                acid_bstep_set_semis(&s, st); s.type = B_NOTE;
                 s.acc = lv_rand(0, 99) < 30; s.slide = lv_rand(0, 99) < 22;
             }
             p->bass[i] = s;
@@ -636,9 +637,8 @@ static void turn_param808(int d) {   /* the selected tile, or the accent level w
     pop(lab, val, S.sel8 == P_VAR ? *v * 100 : *v);
 }
 static void turn_note(int d) {   /* the selected 303 step's note */
-    char b[8]; acid_bstep_t *s = &pat()->bass[S.bsel]; int st = s->type == B_NOTE ? s->note + 12 * s->oct : 9;
-    st = clampi(st + d, -12, 24); int o = clampi(st >= 0 ? st / 12 : -1, -1, 1); int n = st - 12 * o; if (n > 12) { o = 1; n = st - 12; }
-    s->note = n; s->oct = o; s->type = B_NOTE; note_name(*s, b, sizeof b); char lab[20]; snprintf(lab, sizeof lab, "STEP %02d", S.bsel + 1); pop(lab, b, (st + 12) * 100 / 36);
+    char b[8]; acid_bstep_t *s = &pat()->bass[S.bsel]; int st = s->type == B_NOTE ? acid_bstep_semis(*s) : 9;
+    st = clampi(st + d, ACID_SEMIS_MIN, ACID_SEMIS_MAX); acid_bstep_set_semis(s, st); s->type = B_NOTE; note_name(*s, b, sizeof b); char lab[20]; snprintf(lab, sizeof lab, "STEP %02d", S.bsel + 1); pop(lab, b, (st + 12) * 100 / 36);
 }
 static void turn_knob(int k, int d) { acid_bank_t *B = S.b; B->bass.k[k] = clampi(B->bass.k[k] + d * 2, 0, 100); changed(); popi(KNAME[k], B->bass.k[k], B->bass.k[k]); }
 static void turn_level(int d) {
