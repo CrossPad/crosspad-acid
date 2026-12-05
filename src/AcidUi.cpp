@@ -106,6 +106,10 @@ static void d_line(lv_layer_t *L, int x1, int y1, int x2, int y2, uint32_t c, in
 /* ---------- popup */
 static void pop_hide(lv_timer_t *t) { (void)t; lv_obj_add_flag(U.pop, LV_OBJ_FLAG_HIDDEN); U.pop_t = NULL; }
 static void pop(const char *l, const char *v, int pct) {
+    /* 180 wide, more for a message that needs it: nothing is cut at the box. */
+    lv_point_t sz; lv_text_get_size(&sz, v, &lv_font_montserrat_18, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+    int w = clampi(sz.x + 24, 180, 312);
+    if (w != lv_obj_get_style_width(U.pop, 0)) { lv_obj_set_width(U.pop, w); lv_obj_set_x(U.pop, (320 - w) / 2); lv_obj_set_width(U.pop_bar, w - 24); }
     lv_label_set_text(U.pop_l, l); lv_label_set_text(U.pop_v, v); lv_bar_set_value(U.pop_bar, clampi(pct, 0, 100), LV_ANIM_OFF);
     lv_obj_remove_flag(U.pop, LV_OBJ_FLAG_HIDDEN); lv_obj_move_foreground(U.pop);
     if (U.pop_t) lv_timer_reset(U.pop_t); else { U.pop_t = lv_timer_create(pop_hide, 900, NULL); lv_timer_set_repeat_count(U.pop_t, 1); }
@@ -142,7 +146,8 @@ static void render_cx(void) {
         if (!S.m3_step) { if (S.trsp) snprintf(b, sizeof b, "%s %+d", S.pad_rec ? "REC" : "TRSP", S.trsp); else snprintf(b, sizeof b, "%s", S.pad_rec ? "REC" : "TRSP"); chip(b, false, CX_PADM, 0); }
         spacer(); chip("RND", false, CX_RND, 0); break;
     case ACID_TAB_MIX:
-        chip("SAVE", false, CX_SAVE, 0); chip("EXPORT WAV", false, CX_EXPORT, 0); snprintf(b, sizeof b, "DRIVE %d", S.b->bass.k[K_DRV]); chip(b, S.drv_sel, CX_DRV, 0);
+        chip("SAVE", false, CX_SAVE, 0); if (S.has_e && S.e.export_wav) chip("EXPORT WAV", false, CX_EXPORT, 0); /* no export in the glue: no chip */
+        snprintf(b, sizeof b, "DRIVE %d", S.b->bass.k[K_DRV]); chip(b, S.drv_sel, CX_DRV, 0);
         spacer(); chip("BANK A", false, CX_SAVE + 100, 0); break;
     }
 }
@@ -366,8 +371,8 @@ static void cx_do(int id) {
         }
         pop("RANDOMIZE", "A minor", 100); break;
     }
-    case CX_SAVE: E0(save); pop("SAVED", "A / bank.json", 100); break;
-    case CX_EXPORT: E0(export_wav); pop("EXPORT WAV", "A_01.wav", 100); break;
+    case CX_SAVE: cp_acid_saved(S.has_e && S.e.save && S.e.save(S.e.user)); break;
+    case CX_EXPORT: E0(export_wav); break;   /* the glue says what it wrote (cp_acid_popup) */
     case CX_DRV: S.drv_sel = !S.drv_sel; break;
     default: return;
     }
@@ -587,7 +592,11 @@ void cp_acid_forget(void) {
     memset(&U, 0, sizeof U);
 }
 void cp_acid_popup(const char *label, const char *value) { if (U.pop) pop(label, value, 100); }
-void cp_acid_set_engine(const cp_acid_engine_t *e) { if (e) { S.e = *e; S.has_e = true; } else S.has_e = false; }
+void cp_acid_saved(bool ok) { if (U.pop) pop(ok ? "SAVED" : "NOT SAVED", ok ? "A / bank.json" : "IS THE CARD IN?", ok ? 100 : 0); }
+void cp_acid_set_engine(const cp_acid_engine_t *e) {
+    if (e) { S.e = *e; S.has_e = true; } else S.has_e = false;
+    if (U.root) refresh();   /* EXPORT WAV is there only with an export */
+}
 void cp_acid_set_tab(acid_tab_t t) { focus_leave(); S.tab = t; S.held = 0; refresh(); }
 
 typedef struct { int kind, a, b; bool f; } msg_t;

@@ -81,17 +81,22 @@ void enBass(int midi, bool acc, bool on, void*) { post(acid::Cmd::BassLive, midi
 void enTranspose(int semis, void*) { post(acid::Cmd::Transpose, semis); }
 void enParams(void*) {}   // the engine reads the bank every block
 
-void saveNow()
+/// The bank to the card; false when it was not written.
+bool writeBank()
 {
-    if (acid::bankSave(s_bank, acid::kBankPath)) {
-        s_savedBank = s_bank;
-    } else {
-        cp_acid_popup("NOT SAVED", "IS THE CARD IN?");
-    }
+    if (!acid::bankSave(s_bank, acid::kBankPath)) return false;
+    s_savedBank = s_bank;
+    return true;
 }
 
-void enSave(void*) { saveNow(); }
-void enExport(void*) { cp_acid_popup("EXPORT WAV", "NOT IN THIS VERSION YET"); }
+/// A save nobody asked for (autosave, leaving): only a failure is shown.
+void saveNow()
+{
+    if (!writeBank()) cp_acid_saved(false);
+}
+
+/// SAVE: the screen shows what it came to.
+bool enSave(void*) { return writeBank(); }
 
 /* ── Pads (their own task: posted to the LVGL thread) ─────────────────── */
 
@@ -251,7 +256,8 @@ lv_obj_t* lv_CreateAcid(lv_obj_t* parent, App* app)
     }
 
     static const cp_acid_engine_t eng = {enPlay,  enStop,  enQueue,     enSetNow, enChain, enFill, enDrum,
-                                         enBass, enTranspose, enParams, enSave, enExport, nullptr};
+                                         enBass, enTranspose, enParams, enSave,
+                                         nullptr /* export_wav: not yet, so no chip */, nullptr};
     lv_obj_t* root = cp_acid_create(parent, &s_bank);
     cp_acid_set_engine(&eng);
 

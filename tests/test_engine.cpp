@@ -33,6 +33,7 @@ struct Stats {
 Stats render(acid::Engine& e, std::vector<float>& out, uint32_t frames)
 {
     const size_t at = out.size();
+    frames = (frames + 63) / 64 * 64;   // whole blocks: the last one stays inside the vector
     out.resize(at + frames * 2, 0.0f);
     for (uint32_t done = 0; done < frames; done += 64) e.render(&out[at + done * 2], 64);
     Stats s;
