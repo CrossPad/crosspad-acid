@@ -1,7 +1,7 @@
 {
   "name": "Acid",
   "id": "acid",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "CrossPad ACID: a synthesised 808-style drum machine and acid bass, each with its step sequencer on one clock; the one app of the acid firmware kit",
   "category": "audio",
   "icon": "acid.png",
@@ -18,6 +18,7 @@
     "crosspad-gui": ">=2.13.0,<3.0.0"
   },
   "changelog": [
+    "0.1.2: 303: RND writes only notes a step can hold. About one note in eighteen was picked above C4 (D4, E4, F4 or G4): D4 went in as a note past the thirteen a step names (the lane read its label from past the table, and the step came back from bank.json as a rest), E4 / F4 / G4 wrapped to C3 / C#3 / D#3, two of them outside A minor. Those picks now stay an octave lower; the pitch of a step is written in one place (acid_bstep_set_semis), used by RND and by the note turn. Host tests: 300 taps of RND on the screen, the pitch helper over its range.",
     "0.1.1: MIX: SAVE says SAVED only when bank.json was written, NOT SAVED when it was not (it said SAVED either way); EXPORT WAV, which named a file it never made, is off the row until there is an export; the popup widens for a long message (NO MAIN FIRMWARE / IN THE OTHER SLOT was cut). Host test of the screen on LVGL (tests/test_ui.cpp), tests/CMakeLists.txt runs it and the engine test.",
     "0.1.0: LVGL PROTO/lvgl_acid on the board: PATT / 808 / 303 / MIX; eleven synthesised 808-style voices (bridged-T drums and toms, noise snare and clap, six squares through band-passes for the metal, CH chokes OH, conga / claves / maracas variants, BD decay to 4 s and tune +-12), one acid-bass voice (PolyBLEP saw / square, saturating 4-pole ladder at 2x, decay-only filter envelope, accent that builds over close accents, 60 ms slide, drive, tempo-synced delay); both sequencers on one sample-accurate clock with shuffle, pattern queue at the bar, chain, fill on pattern 16 and live transpose; bank A on the card as readable JSON (/sdcard/ACID/A/bank.json), factory bank compiled in, autosave 10 s after a change; power button back to the main firmware."
   ]
