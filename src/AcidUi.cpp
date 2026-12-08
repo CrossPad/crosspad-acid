@@ -106,6 +106,10 @@ static void d_line(lv_layer_t *L, int x1, int y1, int x2, int y2, uint32_t c, in
 /* ---------- popup */
 static void pop_hide(lv_timer_t *t) { (void)t; lv_obj_add_flag(U.pop, LV_OBJ_FLAG_HIDDEN); U.pop_t = NULL; }
 static void pop(const char *l, const char *v, int pct) {
+    /* 180 wide, more for a message that needs it: nothing is cut at the box. */
+    lv_point_t sz; lv_text_get_size(&sz, v, &lv_font_montserrat_18, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+    int w = clampi(sz.x + 24, 180, 312);
+    if (w != lv_obj_get_style_width(U.pop, 0)) { lv_obj_set_width(U.pop, w); lv_obj_set_x(U.pop, (320 - w) / 2); lv_obj_set_width(U.pop_bar, w - 24); }
     lv_label_set_text(U.pop_l, l); lv_label_set_text(U.pop_v, v); lv_bar_set_value(U.pop_bar, clampi(pct, 0, 100), LV_ANIM_OFF);
     lv_obj_remove_flag(U.pop, LV_OBJ_FLAG_HIDDEN); lv_obj_move_foreground(U.pop);
     if (U.pop_t) lv_timer_reset(U.pop_t); else { U.pop_t = lv_timer_create(pop_hide, 900, NULL); lv_timer_set_repeat_count(U.pop_t, 1); }
@@ -142,7 +146,8 @@ static void render_cx(void) {
         if (!S.m3_step) { if (S.trsp) snprintf(b, sizeof b, "%s %+d", S.pad_rec ? "REC" : "TRSP", S.trsp); else snprintf(b, sizeof b, "%s", S.pad_rec ? "REC" : "TRSP"); chip(b, false, CX_PADM, 0); }
         spacer(); chip("RND", false, CX_RND, 0); break;
     case ACID_TAB_MIX:
-        chip("SAVE", false, CX_SAVE, 0); chip("EXPORT WAV", false, CX_EXPORT, 0); snprintf(b, sizeof b, "DRIVE %d", S.b->bass.k[K_DRV]); chip(b, S.drv_sel, CX_DRV, 0);
+        chip("SAVE", false, CX_SAVE, 0); if (S.has_e && S.e.export_wav) chip("EXPORT WAV", false, CX_EXPORT, 0); /* no export in the glue: no chip */
+        snprintf(b, sizeof b, "DRIVE %d", S.b->bass.k[K_DRV]); chip(b, S.drv_sel, CX_DRV, 0);
         spacer(); chip("BANK A", false, CX_SAVE + 100, 0); break;
     }
 }
@@ -228,7 +233,7 @@ static void lane_draw(lv_event_t *e) {
         int x = a.x1 + i * 39 / 2, y0 = a.y1; acid_bstep_t s = p->bass[i]; bool ph = S.playing && i == S.step;
         lv_opa_t o = i >= p->length ? 77 : LV_OPA_COVER;
         d_rect(L, x + 1, y0, x + 18, y0 + 79, 3, ph ? 0x2A3A33 : (i % 4 ? WELL : 0x22262C), o);
-        d_text(L, x, y0 + 1, x + 19, y0 + 13, s.type == B_NOTE ? NN[s.note] : s.type == B_TIE ? "~" : "·", &lv_font_montserrat_10, s.type == B_NOTE ? TXT : 0x5E646C, LV_TEXT_ALIGN_CENTER);
+        d_text(L, x, y0 + 1, x + 19, y0 + 13, s.type == B_NOTE ? NN[s.note % 12] : s.type == B_TIE ? "~" : "·", &lv_font_montserrat_10, s.type == B_NOTE ? TXT : 0x5E646C, LV_TEXT_ALIGN_CENTER);
         acid_bstep_t ref = s; bool has = s.type == B_NOTE;
         if (s.type == B_TIE) { int j = i; while (j > 0 && p->bass[j].type == B_TIE) j--; if (p->bass[j].type == B_NOTE) { ref = p->bass[j]; has = true; } }
         if (has) {
@@ -359,15 +364,16 @@ static void cx_do(int id) {
             if (i && lv_rand(0, 99) < 20) s.type = lv_rand(0, 1) ? B_REST : B_TIE;
             else {
                 int st = 9 + SC[lv_rand(0, 6)] - (lv_rand(0, 1) ? 12 : 0) + (lv_rand(0, 4) == 0 ? 12 : 0);
-                int o = clampi(st >= 0 ? st / 12 : -1, -1, 1); s.note = st - 12 * o; s.oct = o; s.type = B_NOTE;
+                if (st > ACID_SEMIS_MAX) st -= 12;   /* D4..G4: past what a step holds, so the same note without the octave up */
+                acid_bstep_set_semis(&s, st); s.type = B_NOTE;
                 s.acc = lv_rand(0, 99) < 30; s.slide = lv_rand(0, 99) < 22;
             }
             p->bass[i] = s;
         }
         pop("RANDOMIZE", "A minor", 100); break;
     }
-    case CX_SAVE: E0(save); pop("SAVED", "A / bank.json", 100); break;
-    case CX_EXPORT: E0(export_wav); pop("EXPORT WAV", "A_01.wav", 100); break;
+    case CX_SAVE: cp_acid_saved(S.has_e && S.e.save && S.e.save(S.e.user)); break;
+    case CX_EXPORT: E0(export_wav); break;   /* the glue says what it wrote (cp_acid_popup) */
     case CX_DRV: S.drv_sel = !S.drv_sel; break;
     default: return;
     }
@@ -587,7 +593,11 @@ void cp_acid_forget(void) {
     memset(&U, 0, sizeof U);
 }
 void cp_acid_popup(const char *label, const char *value) { if (U.pop) pop(label, value, 100); }
-void cp_acid_set_engine(const cp_acid_engine_t *e) { if (e) { S.e = *e; S.has_e = true; } else S.has_e = false; }
+void cp_acid_saved(bool ok) { if (U.pop) pop(ok ? "SAVED" : "NOT SAVED", ok ? "A / bank.json" : "IS THE CARD IN?", ok ? 100 : 0); }
+void cp_acid_set_engine(const cp_acid_engine_t *e) {
+    if (e) { S.e = *e; S.has_e = true; } else S.has_e = false;
+    if (U.root) refresh();   /* EXPORT WAV is there only with an export */
+}
 void cp_acid_set_tab(acid_tab_t t) { focus_leave(); S.tab = t; S.held = 0; refresh(); }
 
 typedef struct { int kind, a, b; bool f; } msg_t;
@@ -627,9 +637,8 @@ static void turn_param808(int d) {   /* the selected tile, or the accent level w
     pop(lab, val, S.sel8 == P_VAR ? *v * 100 : *v);
 }
 static void turn_note(int d) {   /* the selected 303 step's note */
-    char b[8]; acid_bstep_t *s = &pat()->bass[S.bsel]; int st = s->type == B_NOTE ? s->note + 12 * s->oct : 9;
-    st = clampi(st + d, -12, 24); int o = clampi(st >= 0 ? st / 12 : -1, -1, 1); int n = st - 12 * o; if (n > 12) { o = 1; n = st - 12; }
-    s->note = n; s->oct = o; s->type = B_NOTE; note_name(*s, b, sizeof b); char lab[20]; snprintf(lab, sizeof lab, "STEP %02d", S.bsel + 1); pop(lab, b, (st + 12) * 100 / 36);
+    char b[8]; acid_bstep_t *s = &pat()->bass[S.bsel]; int st = s->type == B_NOTE ? acid_bstep_semis(*s) : 9;
+    st = clampi(st + d, ACID_SEMIS_MIN, ACID_SEMIS_MAX); acid_bstep_set_semis(s, st); s->type = B_NOTE; note_name(*s, b, sizeof b); char lab[20]; snprintf(lab, sizeof lab, "STEP %02d", S.bsel + 1); pop(lab, b, (st + 12) * 100 / 36);
 }
 static void turn_knob(int k, int d) { acid_bank_t *B = S.b; B->bass.k[k] = clampi(B->bass.k[k] + d * 2, 0, 100); changed(); popi(KNAME[k], B->bass.k[k], B->bass.k[k]); }
 static void turn_level(int d) {

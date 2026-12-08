@@ -19,6 +19,18 @@ typedef enum { DLY_OFF, DLY_8, DLY_8D, DLY_4 } acid_delay_t;
 
 typedef struct { uint8_t note : 4;  /* 0..12, C..C */ int8_t oct : 3; /* -1..+1 */ uint8_t acc : 1; uint8_t slide : 1; uint8_t type : 2; } acid_bstep_t;
 
+/* A bass step's pitch in semitones from C2: -12..24 (C1..C4, MIDI 24..60), all a step can hold and the lane can show.
+ * Write a pitch through acid_bstep_set_semis(): note is 4 bits and names 13 notes, so a value past 12 put there
+ * directly plays another note or reads past the note-name table. */
+#define ACID_SEMIS_MIN (-12)
+#define ACID_SEMIS_MAX 24
+static inline int acid_bstep_semis(acid_bstep_t s) { return s.note + 12 * s.oct; }
+static inline void acid_bstep_set_semis(acid_bstep_t *s, int st) {   /* note and oct only; a pitch past the range is its end */
+    st = st < ACID_SEMIS_MIN ? ACID_SEMIS_MIN : st > ACID_SEMIS_MAX ? ACID_SEMIS_MAX : st;
+    int o = st < 0 ? -1 : st < 12 ? 0 : 1;
+    s->note = (uint8_t)(st - 12 * o); s->oct = (int8_t)o;
+}
+
 typedef struct {
     uint8_t length;                 /* 1..16 */
     uint8_t scale_hint;
