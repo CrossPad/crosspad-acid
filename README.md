@@ -28,3 +28,9 @@ cmake -S tests -B tests/build && cmake --build tests/build && ctest --test-dir t
 `acid_engine_test` plays the factory bank and takes the bank through
 `bank.json`; `acid_ui_test` runs the screen on LVGL with a scripted finger
 (`ACID_UI_SHOTS=<dir>` writes the frames as `.ppm`).
+
+## Changelog
+
+- **0.1.2**: fix: RND writes only notes a step can hold
+- **0.1.1**: fix: SAVE says SAVED only when saved; EXPORT WAV hidden until it exists
+- **0.1.0**: first version: 808-style drums and an acid bass
