@@ -740,7 +740,7 @@ void cp_acid_pad(int k, bool down) {
     }
     switch (S.tab) {
     case ACID_TAB_PATT:
-        if (S.held) { int src = __builtin_ctz(S.held); if (src != k) { B->pattern[k] = B->pattern[src]; char t[16]; snprintf(t, sizeof t, "%02d -> %02d", src + 1, k + 1); pop("COPIED", t, 100); } }
+        if (S.held) { int src = 0; while (!(S.held >> src & 1)) ++src; if (src != k) { B->pattern[k] = B->pattern[src]; char t[16]; snprintf(t, sizeof t, "%02d -> %02d", src + 1, k + 1); pop("COPIED", t, 100); } }
         else { S.held |= 1u << k; S.psel_shuf = false; select_pattern(k); }
         break;
     case ACID_TAB_808:
