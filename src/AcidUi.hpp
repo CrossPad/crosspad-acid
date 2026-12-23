@@ -13,6 +13,7 @@
  * Fonts: Montserrat 10 / 14 / 18 / 24. */
 #pragma once
 #include "lvgl.h"
+#include "AcidFeed.hpp"
 #include "AcidModel.hpp"
 
 typedef enum { ACID_TAB_PATT, ACID_TAB_808, ACID_TAB_303, ACID_TAB_MIX } acid_tab_t;
@@ -57,3 +58,10 @@ void cp_acid_play_toggle(void);
 /* The power button's back: leaves value editing; false when there was none. */
 bool cp_acid_back(void);
 void cp_acid_set_tab(acid_tab_t t);
+
+/* What the screen shows, for a computer that shows this CrossPad. */
+void cp_acid_get_view(acid::View &v);
+/* This screen shows another CrossPad: it decides nothing of its own. */
+void cp_acid_set_shown(bool on);
+/* That CrossPad's screen, received at @p tick; @p bank_changed: the bank was replaced just before. */
+void cp_acid_show(const acid::View &v, uint32_t tick, bool bank_changed);

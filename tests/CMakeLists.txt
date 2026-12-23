@@ -41,6 +41,7 @@ add_executable(acid_engine_test
     ${_src}/AcidDsp.cpp
     ${_src}/AcidEngine.cpp
     ${_src}/AcidStore.cpp
+    ${_src}/AcidFeed.cpp
 )
 target_include_directories(acid_engine_test PRIVATE ${_src} ${ARDUINOJSON_DIR}/src)
 target_compile_options(acid_engine_test PRIVATE -Wall -Wextra -O2)
