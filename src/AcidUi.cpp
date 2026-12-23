@@ -109,7 +109,7 @@ static void pop(const char *l, const char *v, int pct) {
     /* 180 wide, more for a message that needs it: nothing is cut at the box. */
     lv_point_t sz; lv_text_get_size(&sz, v, &lv_font_montserrat_18, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
     int w = clampi(sz.x + 24, 180, 312);
-    if (w != lv_obj_get_style_width(U.pop, 0)) { lv_obj_set_width(U.pop, w); lv_obj_set_x(U.pop, (320 - w) / 2); lv_obj_set_width(U.pop_bar, w - 24); }
+    if (w != lv_obj_get_style_width(U.pop, LV_PART_MAIN)) { lv_obj_set_width(U.pop, w); lv_obj_set_x(U.pop, (320 - w) / 2); lv_obj_set_width(U.pop_bar, w - 24); }
     lv_label_set_text(U.pop_l, l); lv_label_set_text(U.pop_v, v); lv_bar_set_value(U.pop_bar, clampi(pct, 0, 100), LV_ANIM_OFF);
     lv_obj_remove_flag(U.pop, LV_OBJ_FLAG_HIDDEN); lv_obj_move_foreground(U.pop);
     if (U.pop_t) lv_timer_reset(U.pop_t); else { U.pop_t = lv_timer_create(pop_hide, 900, NULL); lv_timer_set_repeat_count(U.pop_t, 1); }
