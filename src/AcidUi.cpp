@@ -46,6 +46,8 @@ static struct {
     int k3, bsel, pat, queued, step, ci, ms; bool playing, fill, chain_on, drv_sel, psel_shuf;
     int8_t oct, trsp; uint16_t held; uint32_t flash[12];
     int fk, fi, fpos, cur8; bool fedit; /* encoder focus: kind, index, place in the list, 808 step cursor, editing */
+    uint8_t steps; uint32_t step_at; /* the sequencer's last step, for a computer that shows this screen */
+    bool shown; uint32_t blink_zero; /* this screen shows a CrossPad: it decides nothing and blinks with that one */
 } S;
 /* What the encoder's frame can stand on. */
 enum { F_PLAY, F_CHIP, F_TAB, F_PGRID, F_PBPM, F_PSHUF, F_PCHAIN, F_ROW8, F_TILE, F_LANE, F_NOTE, F_TG, F_KNOB, F_FADER };
@@ -67,6 +69,7 @@ static int midi_of(acid_bstep_t s) { return 24 + s.note + 12 * (s.oct + 1); }
 static void note_name(acid_bstep_t s, char *o, size_t n) { int m = midi_of(s); snprintf(o, n, "%s%d", NN[m % 12], m / 12 - 1); }
 static bool has_content(const acid_pattern_t *p) { for (int v = 0; v < 11; v++) if (p->drums[v]) return true; for (int i = 0; i < 16; i++) if (p->bass[i].type == B_NOTE) return true; return false; }
 static void refresh(void);
+static bool blinking(void) { return (((lv_tick_get() - (S.shown ? S.blink_zero : 0u)) / 250) & 1) != 0; }
 static void place_focus(void);
 static void changed(void) { E0(params_changed); }
 
@@ -109,7 +112,7 @@ static void pop(const char *l, const char *v, int pct) {
     /* 180 wide, more for a message that needs it: nothing is cut at the box. */
     lv_point_t sz; lv_text_get_size(&sz, v, &lv_font_montserrat_18, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
     int w = clampi(sz.x + 24, 180, 312);
-    if (w != lv_obj_get_style_width(U.pop, 0)) { lv_obj_set_width(U.pop, w); lv_obj_set_x(U.pop, (320 - w) / 2); lv_obj_set_width(U.pop_bar, w - 24); }
+    if (w != lv_obj_get_style_width(U.pop, LV_PART_MAIN)) { lv_obj_set_width(U.pop, w); lv_obj_set_x(U.pop, (320 - w) / 2); lv_obj_set_width(U.pop_bar, w - 24); }
     lv_label_set_text(U.pop_l, l); lv_label_set_text(U.pop_v, v); lv_bar_set_value(U.pop_bar, clampi(pct, 0, 100), LV_ANIM_OFF);
     lv_obj_remove_flag(U.pop, LV_OBJ_FLAG_HIDDEN); lv_obj_move_foreground(U.pop);
     if (U.pop_t) lv_timer_reset(U.pop_t); else { U.pop_t = lv_timer_create(pop_hide, 900, NULL); lv_timer_set_repeat_count(U.pop_t, 1); }
@@ -282,7 +285,7 @@ static void render_303(void) {
 /* ---------- PATT */
 static void patt_draw(lv_event_t *e) {
     lv_layer_t *L = lv_event_get_layer(e); lv_area_t a; lv_obj_get_coords((lv_obj_t *)lv_event_get_target(e), &a);
-    bool blink = (lv_tick_get() / 250) & 1;
+    bool blink = blinking();
     for (int g = 0; g < 16; g++) {
         int r = g / 4, c = g % 4, k = ORD_GRID[g], x = a.x1 + c * 50, y = a.y1 + r * 36; acid_pattern_t *p = &S.b->pattern[k];
         bool has = has_content(p), cur = k == S.pat, q = k == S.queued;
@@ -358,6 +361,7 @@ static void cx_do(int id) {
     case CX_DLY: S.b->bass.delay = (S.b->bass.delay + 1) & 3; changed(); break;
     case CX_PADM: S.pad_rec = !S.pad_rec; break;
     case CX_RND: {
+        if (S.shown) return;   /* the dice are the CrossPad's: its bank comes */
         static const uint8_t SC[7] = {0, 2, 3, 5, 7, 8, 10};
         for (int i = 0; i < 16; i++) {
             acid_bstep_t s = {};
@@ -601,15 +605,25 @@ void cp_acid_set_engine(const cp_acid_engine_t *e) {
 void cp_acid_set_tab(acid_tab_t t) { focus_leave(); S.tab = t; S.held = 0; refresh(); }
 
 typedef struct { int kind, a, b; bool f; } msg_t;
+/* A step was played: the meters and pads of what it holds flash. */
+static void flash_step(uint32_t at) {
+    acid_pattern_t *pt = &S.b->pattern[S.fill ? 15 : S.pat];
+    for (int v = 0; v < 11; v++) if (pt->drums[v] & (1u << S.step)) S.flash[v] = at;
+    if (pt->bass[S.step].type == B_NOTE) S.flash[11] = at;
+}
+static void render_step(void) {
+    render_top();
+    if (S.tab == ACID_TAB_808) lv_obj_invalidate(U.g808); else if (S.tab == ACID_TAB_303) lv_obj_invalidate(U.lane);
+}
 static void apply(void *p) {
     msg_t *m = (msg_t *)p; uint32_t now = lv_tick_get();
     if (!U.root) { lv_free(m); return; }
     if (m->kind == 0) {
-        S.step = m->a; S.fill = m->f; acid_pattern_t *pt = &S.b->pattern[m->f ? 15 : m->b];
+        S.step = m->a; S.fill = m->f; S.steps++; S.step_at = now;
+        acid_pattern_t *pt = &S.b->pattern[m->f ? 15 : m->b];
         for (int v = 0; v < 11; v++) if (pt->drums[v] & (1u << m->a)) S.flash[v] = now;
         if (pt->bass[m->a].type == B_NOTE) S.flash[11] = now;
-        render_top();
-        if (S.tab == ACID_TAB_808) lv_obj_invalidate(U.g808); else if (S.tab == ACID_TAB_303) lv_obj_invalidate(U.lane);
+        render_step();
     } else if (m->kind == 1) { S.pat = m->a; S.ci = m->b; S.queued = -1; refresh(); }
     else { S.playing = m->f; if (!S.playing) { S.step = -1; S.fill = false; } refresh(); }
     lv_free(m);
@@ -726,7 +740,7 @@ void cp_acid_pad(int k, bool down) {
     }
     switch (S.tab) {
     case ACID_TAB_PATT:
-        if (S.held) { int src = __builtin_ctz(S.held); if (src != k) { B->pattern[k] = B->pattern[src]; char t[16]; snprintf(t, sizeof t, "%02d -> %02d", src + 1, k + 1); pop("COPIED", t, 100); } }
+        if (S.held) { int src = 0; while (src < 15 && !(S.held >> src & 1)) ++src; if (src != k) { B->pattern[k] = B->pattern[src]; char t[24]; snprintf(t, sizeof t, "%02d -> %02d", src + 1, k + 1); pop("COPIED", t, 100); } }
         else { S.held |= 1u << k; S.psel_shuf = false; select_pattern(k); }
         break;
     case ACID_TAB_808:
@@ -763,7 +777,7 @@ void cp_acid_pad(int k, bool down) {
 static uint32_t dim(uint32_t c, int div) { return ((c >> 16 & 255) / div) << 16 | ((c >> 8 & 255) / div) << 8 | (c & 255) / div; }
 uint32_t cp_acid_pad_color(int k) {
     if (k < 0 || k > 15) return 0;
-    acid_pattern_t *p = pat(); uint32_t now = lv_tick_get(); bool blink = (now / 250) & 1;
+    acid_pattern_t *p = pat(); uint32_t now = lv_tick_get(); bool blink = blinking();
     switch (S.tab) {
     case ACID_TAB_PATT: {
         bool has = has_content(&S.b->pattern[k]);
@@ -789,4 +803,56 @@ uint32_t cp_acid_pad_color(int k) {
         return 0;
     }
     return 0;
+}
+
+/* ---------- the screen, for a computer that shows this CrossPad */
+void cp_acid_get_view(acid::View &v) {
+    using V = acid::View;
+    v = V();
+    if (!U.root) return;
+    v.flags = (S.m8_step ? V::kM8Step : 0) | (S.m3_step ? V::kM3Step : 0) | (S.pad_rec ? V::kPadRec : 0) | (S.playing ? V::kPlaying : 0)
+            | (S.fill ? V::kFill : 0) | (S.chain_on ? V::kChain : 0) | (S.drv_sel ? V::kDrvSel : 0) | (S.psel_shuf ? V::kShufSel : 0)
+            | (S.fedit ? V::kEdit : 0);
+    v.tab = S.tab; v.voice = S.voice; v.sel8 = S.sel8; v.k3 = S.k3; v.bsel = S.bsel; v.pat = S.pat; v.queued = S.queued;
+    v.step = S.step; v.ci = clampi(S.ci, 0, ACID_CHAIN - 1); v.ms = S.ms; v.oct = S.oct; v.trsp = S.trsp; v.held = S.held;
+    v.fk = S.fk; v.fi = S.fi; v.fpos = S.fpos; v.cur8 = S.cur8; v.steps = S.steps;
+    v.blinkMs = lv_tick_get() % 500;
+    v.stepAge = clampi(lv_tick_elaps(S.step_at) / 4, 0, 255);
+    if (!lv_obj_has_flag(U.pop, LV_OBJ_FLAG_HIDDEN)) {
+        v.popup = true;
+        snprintf(v.label, sizeof v.label, "%s", lv_label_get_text(U.pop_l));
+        snprintf(v.value, sizeof v.value, "%s", lv_label_get_text(U.pop_v));
+        v.pct = lv_bar_get_value(U.pop_bar);
+    }
+}
+
+void cp_acid_set_shown(bool on) { S.shown = on; }
+
+void cp_acid_show(const acid::View &v, uint32_t tick, bool bank_changed) {
+    using V = acid::View;
+    if (!U.root) return;
+    acid::View was; cp_acid_get_view(was);
+    S.shown = true;
+    const bool step = v.steps != S.steps || v.step != S.step;
+    /* The chips are built again by refresh(), under a finger too: only when something here differs. */
+    bool other = bank_changed || (v.flags ^ was.flags) & ~V::kAsk || v.tab != was.tab || v.voice != was.voice || v.sel8 != was.sel8
+        || v.k3 != was.k3 || v.bsel != was.bsel || v.pat != was.pat || v.queued != was.queued || v.ci != was.ci || v.ms != was.ms
+        || v.oct != was.oct || v.trsp != was.trsp || v.held != was.held || v.fk != was.fk || v.fi != was.fi || v.fpos != was.fpos
+        || v.cur8 != was.cur8;
+    S.m8_step = v.flags & V::kM8Step; S.m3_step = v.flags & V::kM3Step; S.pad_rec = v.flags & V::kPadRec;
+    S.playing = v.flags & V::kPlaying; S.fill = v.flags & V::kFill; S.chain_on = v.flags & V::kChain;
+    S.drv_sel = v.flags & V::kDrvSel; S.psel_shuf = v.flags & V::kShufSel; S.fedit = v.flags & V::kEdit;
+    S.blink_zero = tick - v.blinkMs;
+    S.tab = (acid_tab_t)v.tab; S.voice = v.voice; S.sel8 = v.sel8; S.k3 = v.k3; S.bsel = v.bsel; S.pat = v.pat; S.queued = v.queued;
+    S.step = v.step; S.ci = v.ci; S.ms = v.ms; S.oct = v.oct; S.trsp = v.trsp; S.held = v.held;
+    S.fk = v.fk; S.fi = v.fi; S.fpos = v.fpos; S.cur8 = v.cur8; S.steps = v.steps;
+    if (step && S.playing && S.step >= 0) { S.step_at = tick - v.stepAge * 4u; flash_step(S.step_at); }
+    if (other) refresh(); else if (step) render_step();
+
+    if (!v.popup) {
+        if (U.pop_t) { lv_timer_delete(U.pop_t); U.pop_t = NULL; }
+        lv_obj_add_flag(U.pop, LV_OBJ_FLAG_HIDDEN);
+    } else if (!was.popup || strcmp(was.label, v.label) || strcmp(was.value, v.value) || was.pct != v.pct) {
+        pop(v.label, v.value, v.pct);
+    }
 }

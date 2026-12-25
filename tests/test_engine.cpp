@@ -4,9 +4,11 @@
 // bank.json and back. No device, no LVGL:
 //   c++ -std=c++17 -O2 -I../src -I<ArduinoJson>/src ../src/AcidModel.cpp \
 //       ../src/AcidDsp.cpp ../src/AcidEngine.cpp ../src/AcidStore.cpp \
+//       ../src/AcidFeed.cpp \
 //       test_engine.cpp -o test_engine && ./test_engine [out.wav]
 // Exit 0 = passed. With a path, the groove is written there to listen to.
 #include "AcidEngine.hpp"
+#include "AcidFeed.hpp"
 #include "AcidStore.hpp"
 
 #include <chrono>
@@ -60,6 +62,117 @@ void writeWav(const char* path, const std::vector<float>& st, uint32_t sr)
     std::fwrite("data", 1, 4, f); u32(bytes);
     for (float v : st) { const int16_t s = (int16_t)std::lround(std::max(-1.0f, std::min(1.0f, v)) * 32767.0f); std::fwrite(&s, 2, 1, f); }
     std::fclose(f);
+}
+
+/* The live view's bytes (AcidFeed): there and back, and nothing that is not
+ * whole and in range gets in. */
+void testFeed()
+{
+    static acid_bank_t a, b, keep;
+    acid_bank_factory(&a);
+    a.bass.tuning = -12;
+    a.mix.mute = 0x0FFF;
+    a.mix.solo_bass = true;
+    acid_bstep_set_semis(&a.pattern[9].bass[4], ACID_SEMIS_MIN);
+    a.pattern[9].bass[4].type = B_NOTE;
+    static uint8_t m[acid::kBankBytes + 1], n[acid::kBankBytes];
+    const size_t len = acid::encodeBank(a, m);
+    check(len <= acid::kBankBytes, "feed: the bank fits its buffer");
+    check(acid::decodeBank(m, len, b) && acid::encodeBank(b, n) == len && std::memcmp(m, n, len) == 0 &&
+              b.bass.tuning == -12 && b.mix.mute == 0x0FFF && acid_bstep_semis(b.pattern[9].bass[4]) == ACID_SEMIS_MIN,
+          "feed: the bank there and back");
+
+    acid_bank_factory(&keep);
+    keep.bpm_x10 = 999;
+    b = keep;
+    bool cut = false;
+    for (size_t l = 0; l < len; ++l) cut |= acid::decodeBank(m, l, b);
+    cut |= acid::decodeBank(m, len + 1, b);
+    check(!cut && std::memcmp(&b, &keep, sizeof b) == 0, "feed: a bank cut short or too long is dropped, untouched");
+
+    bool in = false;
+    auto bad = [&](void (*spoil)(acid_bank_t&)) {
+        static acid_bank_t x;
+        x = a;
+        spoil(x);
+        in |= acid::decodeBank(n, acid::encodeBank(x, n), b);
+    };
+    bad([](acid_bank_t& x) { x.name[7] = 'x'; });
+    bad([](acid_bank_t& x) { x.bpm_x10 = 599; });
+    bad([](acid_bank_t& x) { x.bpm_x10 = 2001; });
+    bad([](acid_bank_t& x) { x.shuffle = 101; });
+    bad([](acid_bank_t& x) { x.swing_res = 2; });
+    bad([](acid_bank_t& x) { x.kit.p[10][P_LEVEL] = 101; });
+    bad([](acid_bank_t& x) { x.kit.p[2][P_VAR] = 2; });
+    bad([](acid_bank_t& x) { x.kit.accent_level = 101; });
+    bad([](acid_bank_t& x) { x.bass.wave = 2; });
+    bad([](acid_bank_t& x) { x.bass.tuning = 13; });
+    bad([](acid_bank_t& x) { x.bass.tuning = -13; });
+    bad([](acid_bank_t& x) { x.bass.k[K_DRV] = 101; });
+    bad([](acid_bank_t& x) { x.bass.delay = 4; });
+    bad([](acid_bank_t& x) { x.bass.delay_fb = 101; });
+    bad([](acid_bank_t& x) { x.mix.level[12] = 101; });
+    bad([](acid_bank_t& x) { x.mix.mute = 0x1000; });
+    bad([](acid_bank_t& x) { x.mix.group_mute = 8; });
+    bad([](acid_bank_t& x) { x.pattern[0].length = 0; });
+    bad([](acid_bank_t& x) { x.pattern[15].length = 17; });
+    bad([](acid_bank_t& x) { x.pattern[3].bass[0].note = 13; });
+    bad([](acid_bank_t& x) { x.pattern[3].bass[0].oct = 2; });
+    bad([](acid_bank_t& x) { x.pattern[3].bass[0].type = 3; });
+    bad([](acid_bank_t& x) { x.chain_len = 1; x.chain[0].pattern = 16; });
+    bad([](acid_bank_t& x) { x.chain_len = 1; x.chain[0].repeats = 0; });
+    bad([](acid_bank_t& x) { x.chain_len = 1; x.chain[0].repeats = 17; });
+    check(!in && std::memcmp(&b, &keep, sizeof b) == 0, "feed: every bank field out of range drops it");
+
+    acid::View v, w;
+    v.flags = acid::View::kPlaying | acid::View::kEdit;
+    v.tab = 3; v.voice = 10; v.sel8 = -1; v.queued = -1; v.step = 15; v.oct = -1; v.trsp = -9; v.held = 0x9001;
+    v.fk = 13; v.fi = 12; v.fpos = 30; v.steps = 200; v.popup = true; v.pct = 100; v.stepAge = 7; v.blinkMs = 499;
+    std::snprintf(v.label, sizeof v.label, "%s", "CH \xC2\xB7 LEVEL");
+    std::snprintf(v.value, sizeof v.value, "%s", "-12");
+    static uint8_t s[acid::kViewBytes + 1], t[acid::kViewBytes];
+    const size_t sl = acid::encodeView(v, s);
+    check(acid::decodeView(s, sl, w) && acid::encodeView(w, t) == sl && std::memcmp(s, t, sl) == 0 && w.sel8 == -1 &&
+              w.trsp == -9 && std::strcmp(w.label, v.label) == 0,
+          "feed: the screen there and back");
+    cut = false;
+    for (size_t l = 0; l < sl; ++l) cut |= acid::decodeView(s, l, w);
+    cut |= acid::decodeView(s, sl + 1, w);
+    check(!cut, "feed: a screen cut short or too long is dropped");
+    in = false;
+    auto badv = [&](void (*spoil)(acid::View&)) {
+        acid::View x = v;
+        spoil(x);
+        in |= acid::decodeView(t, acid::encodeView(x, t), w);
+    };
+    badv([](acid::View& x) { x.flags = 1024; });
+    badv([](acid::View& x) { x.tab = 4; });
+    badv([](acid::View& x) { x.voice = 11; });
+    badv([](acid::View& x) { x.sel8 = P_COUNT; });
+    badv([](acid::View& x) { x.sel8 = -2; });
+    badv([](acid::View& x) { x.k3 = K_COUNT; });
+    badv([](acid::View& x) { x.bsel = 16; });
+    badv([](acid::View& x) { x.pat = 16; });
+    badv([](acid::View& x) { x.queued = 16; });
+    badv([](acid::View& x) { x.step = -2; });
+    badv([](acid::View& x) { x.step = 16; });
+    badv([](acid::View& x) { x.ci = ACID_CHAIN; });
+    badv([](acid::View& x) { x.ms = 13; });
+    badv([](acid::View& x) { x.oct = 2; });
+    badv([](acid::View& x) { x.trsp = 13; });
+    badv([](acid::View& x) { x.fk = 14; });
+    badv([](acid::View& x) { x.fi = 16; });
+    badv([](acid::View& x) { x.fpos = 40; });
+    badv([](acid::View& x) { x.cur8 = 16; });
+    badv([](acid::View& x) { x.pct = 101; });
+    badv([](acid::View& x) { x.blinkMs = 500; });
+    badv([](acid::View& x) { x.value[0] = '\n'; });
+    check(!in, "feed: every screen field out of range drops it");
+    s[0] = 'B';
+    check(!acid::decodeView(s, sl, w), "feed: another kind is not a screen");
+    s[0] = 'S'; s[1] = 2;
+    m[1] = 2;
+    check(!acid::decodeView(s, sl, w) && !acid::decodeBank(m, len, b), "feed: another version is dropped");
 }
 
 } // namespace
@@ -182,6 +295,8 @@ int main(int argc, char** argv)
         acid_bstep_set_semis(&c4, 24);
         check(c3.note == 0 && c3.oct == 1 && c4.note == 12 && c4.oct == 1, "bass step: C3 is C of the high octave, C4 its thirteenth note");
     }
+
+    testFeed();
 
     if (argc > 1) {
         writeWav(argv[1], groove, sr);

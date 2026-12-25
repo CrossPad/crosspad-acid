@@ -9,8 +9,8 @@
 
 namespace acid {
 
-constexpr const char* kBankDir = "/sdcard/ACID/A";
-constexpr const char* kBankPath = "/sdcard/ACID/A/bank.json";
+/// Under the card's root, which the platform knows (IGuiPlatform::storagePath("/")).
+constexpr const char* kBankPath = "ACID/A/bank.json";
 
 /// Write @p b to @p path (directories made as needed). False on any error.
 bool bankSave(const acid_bank_t& b, const char* path);

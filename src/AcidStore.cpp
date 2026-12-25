@@ -8,11 +8,33 @@
 #include <cstdio>
 #include <cstring>
 #include <string>
+
+#ifdef ESP_PLATFORM
 #include <sys/stat.h>
+#else
+#include <filesystem>
+#endif
 
 namespace acid {
 
 namespace {
+
+/// The two folders above the bank (ACID/A), where they are missing.
+void makeDirs(const char* path)
+{
+    const std::string file(path);
+    const size_t cut = file.find_last_of("/\\");
+    if (cut == std::string::npos) return;
+    const std::string dir = file.substr(0, cut);
+#ifdef ESP_PLATFORM
+    const size_t up = dir.find_last_of('/');
+    if (up != std::string::npos && up) mkdir(dir.substr(0, up).c_str(), 0775);
+    mkdir(dir.c_str(), 0775);
+#else
+    std::error_code ec;
+    std::filesystem::create_directories(std::filesystem::u8path(dir), ec);
+#endif
+}
 
 const char* const kVoiceId[ACID_VOICES] = {"BD", "SD", "LT", "MT", "HT", "RS", "CP", "CB", "CY", "OH", "CH"};
 const char* const kNote[12] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
@@ -151,8 +173,7 @@ bool bankSave(const acid_bank_t& b, const char* path)
         c.add(b.chain[i].repeats);
     }
 
-    mkdir("/sdcard/ACID", 0775);
-    mkdir(kBankDir, 0775);
+    makeDirs(path);
     const std::string tmp = std::string(path) + ".tmp";
     FILE* f = std::fopen(tmp.c_str(), "wb");
     if (!f) return false;
