@@ -230,6 +230,12 @@ void Engine::doStep()
     stepSeq_.fetch_add(1, std::memory_order_release);
 }
 
+#ifdef ACID_SHARES_KIT
+constexpr float kOut = 0.6f;            // as loud as the synths it shares the kit with
+#else
+constexpr float kOut = 1.0f;
+#endif
+
 void Engine::render(float* out, uint32_t frames)
 {
     if (!bank_) return;
@@ -263,7 +269,7 @@ void Engine::render(float* out, uint32_t frames)
             if (drums_[v].active()) drums += drums_[v].next(m) * vg[v];
         }
         const float bass = delay_.process(bass_.next() * bassG);
-        const float y = fastTanh((drums + bass) * master);
+        const float y = kOut * fastTanh((drums + bass) * master);
         out[n * 2] += y;
         out[n * 2 + 1] += y;
         const float a = y < 0.0f ? -y : y;

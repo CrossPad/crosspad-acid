@@ -7,7 +7,8 @@
   "icon": "acid.png",
   "component_path": "components/crosspad-acid",
   "kits": [
-    "acid"
+    "acid",
+    "synth"
   ],
   "platforms": [
     "esp-idf",

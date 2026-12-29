@@ -39,5 +39,9 @@ if(_acid_srcs)
     # The engine is the render's: -O2 like the rest of the audio path (the
     # firmware is -Os for the PSRAM it costs, main/CMakeLists.txt).
     set_source_files_properties(src/AcidDsp.cpp src/AcidEngine.cpp PROPERTIES COMPILE_OPTIONS -O2)
+    if(NOT _acid_kit STREQUAL "acid")
+        # A kit with a home screen: the power click goes there.
+        target_compile_definitions(${COMPONENT_LIB} PRIVATE ACID_SHARES_KIT=1)
+    endif()
     set_property(TARGET ${COMPONENT_LIB} PROPERTY WHOLE_ARCHIVE ON)
 endif()
