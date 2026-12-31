@@ -728,6 +728,7 @@ void cp_acid_encoder(int d, bool held) {
 }
 
 void cp_acid_pad(int k, bool down) {
+    if (!U.root) return;    /* posted while the app was closing */
     if (k < 0 || k > 15) return;
     acid_pattern_t *p = pat(); acid_bank_t *B = S.b;
     if (!down) {

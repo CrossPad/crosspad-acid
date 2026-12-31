@@ -38,6 +38,9 @@
 
 #include "lvgl.h"
 
+#include <atomic>
+#include <chrono>
+#include <thread>
 #include <cstring>
 #include <memory>
 #include <new>
@@ -66,12 +69,17 @@ float* s_delay = nullptr;    // > 64 B: the allocator puts it in PSRAM
 
 /* ── The engine in the audio module ──────────────────────────────────── */
 
+std::atomic<bool> s_open{false};     // closed, the engine costs the render nothing
+
 class AcidNode final : public crosspad::IAudioNode {
 public:
     const char* name() const override { return "Acid"; }
     bool isGenerator() const override { return true; }
     void onPrepare(uint32_t, uint32_t sampleRate) override { s_engine.prepare((float)sampleRate); }
-    void mix(float* out, uint32_t frames) override { s_engine.render(out, frames); }
+    void mix(float* out, uint32_t frames) override
+    {
+        if (s_open.load(std::memory_order_relaxed)) s_engine.render(out, frames);
+    }
 };
 AcidNode s_node;
 bool s_nodeAdded = false;
@@ -185,8 +193,12 @@ void askToLeave()
 bool onPowerBack(void*)
 {
     if (cp_acid_back()) return true;
+#ifdef ACID_SHARES_KIT
+    return false;
+#else
     askToLeave();
     return true;
+#endif
 }
 
 /* ── The CrossPad's side of the live view ─────────────────────────────── */
@@ -369,6 +381,7 @@ lv_obj_t* lv_CreateAcid(lv_obj_t* parent, App* app)
         crosspad::getAudioModule().addNode(&s_node);
         s_nodeAdded = true;
     }
+    s_open = true;
 
     static const cp_acid_engine_t eng = {enPlay,  enStop,  enQueue,     enSetNow, enChain, enFill, enDrum,
                                          enBass, enTranspose, enParams, enSave,
@@ -419,6 +432,9 @@ void lv_DestroyAcid(lv_obj_t* root)
     app_feed::setReceiver(nullptr);
 #endif
     s_send.reset();
+    post(acid::Cmd::Stop);
+    std::this_thread::sleep_for(std::chrono::milliseconds(8));   // a few blocks: the engine takes the stop
+    s_open = false;
     if (std::memcmp(&s_savedBank, &s_bank, sizeof s_bank) != 0) saveNow();
     crosspad_gui::ui_back_remove(s_backToken);
     s_backToken = 0;
