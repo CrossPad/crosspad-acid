@@ -185,7 +185,7 @@ void leaveToMain(bool yes, void*)
 
 void askToLeave()
 {
-    s_ask = ui_modal_confirm("Main firmware", "Leave ACID and restart into the main firmware?", "Restart", "Cancel",
+    s_ask = ui_modal_confirm("Leave ACID", "Leave ACID and restart the CrossPad?", "Leave", "Cancel",
                              leaveToMain, nullptr, nullptr);
 }
 
